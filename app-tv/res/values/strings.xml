@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="exit_key_desc">Makes the Exit button on the remote work as Back.</string>
+</resources>

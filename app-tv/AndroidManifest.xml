@@ -8,6 +8,8 @@
 
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.software.live_tv" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -18,6 +20,9 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
         android:allowBackup="true">
+
+        <!-- MStar TVs only: lets the launcher leave the HDMI/TV input on the home screen -->
+        <uses-library android:name="com.mstar.android" android:required="false" />
 
         <activity
             android:name=".MainActivity"
@@ -35,6 +40,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Cultraview TVs open their home screen with this action at start-up -->
+            <intent-filter>
+                <action android:name="com.cultraview.launcher.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Exit button on the remote = Back (switched on once per TV, see build-tv.ps1) -->
+        <service android:name=".ExitKeyService" android:exported="true" android:label="Exit button = Back"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/exit_key" />
+        </service>
     </application>
 </manifest>

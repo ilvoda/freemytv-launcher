@@ -123,7 +123,7 @@
     border:0.3vmin solid rgba(255,255,255,.12); border-radius:2.4vmin; padding:3vmin;
     display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,.7); }
   #pickerTitle { font-size:2.6vmin; font-weight:700; margin-bottom:2vmin; }
-  #pickerGrid { flex:1; overflow-y:auto; overflow-x:hidden; display:flex; flex-wrap:wrap; align-content:flex-start; }
+  #pickerGrid { flex:1; overflow-y:auto; overflow-x:hidden; display:flex; flex-wrap:wrap; align-content:flex-start; align-items:flex-start; }
   #pickerGrid::-webkit-scrollbar { width:1vmin; }
   #pickerGrid::-webkit-scrollbar-thumb { background:rgba(255,255,255,.2); border-radius:1vmin; }
   .pcell { width:15vmin; margin:1.1vmin; padding:1.2vmin 0.6vmin; border-radius:1.6vmin;
@@ -133,6 +133,17 @@
   .pcell .pl { font-size:1.5vmin; margin-top:1vmin; text-align:center; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; max-width:14vmin; opacity:.92; }
   .pcell.sel { border-color:#fff; background:rgba(255,255,255,.10); transform:scale(1.05); }
+  /* settings menu: Android TV style side panel */
+  #smenu { position:fixed; top:0; left:0; width:100%; height:100%; z-index:30; background:rgba(0,0,0,.6); }
+  #smenu.hidden { display:none; }
+  #smenuPanel { position:absolute; top:0; right:0; width:28.2vw; height:100%; background:#263238;
+    font-family:"Roboto Condensed","Roboto",sans-serif; box-shadow:0 0 30px rgba(0,0,0,.6); }
+  #smenuTitle { height:12.7vh; padding:6.6vh 0 0 1.9vw; font-size:3vh; background:#37474f; }
+  .shead { padding:1.9vh 0 1.2vh 1.9vw; font-size:1.7vh; color:#80cbc4; }
+  .sitem { height:7.2vh; padding-left:1.9vw; display:flex; align-items:center; cursor:pointer; }
+  .sitem svg { width:4.2vh; height:4.2vh; margin-right:1.4vw; }
+  .sitem .sl { font-size:2.2vh; }
+  .sitem.sel { background:rgba(255,255,255,.13); }
   #pickerHint { margin-top:2vmin; font-size:1.5vmin; opacity:.5; text-align:center; }
 </style>
 </head>
@@ -162,6 +173,13 @@
       <div id="pickerTitle">Add an app to the home screen</div>
       <div id="pickerGrid"></div>
       <div id="pickerHint">Arrows to move &middot; OK to add &middot; Back to close</div>
+    </div>
+  </div>
+
+  <div id="smenu" class="hidden">
+    <div id="smenuPanel">
+      <div id="smenuTitle">Settings</div>
+      <div id="smenuGrid"></div>
     </div>
   </div>
 
@@ -230,10 +248,10 @@
     t.appendChild(card); t.appendChild(lab); t.appendChild(al); t.appendChild(ar); t.appendChild(rm);
     t._action=opts.action;
     // Mouse: hover highlights; click opens (or removes in remove mode); arrows move; X removes.
-    t.addEventListener("mouseenter", function(){ if(moving||pickerOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
+    t.addEventListener("mouseenter", function(){ if(moving||pickerOpen||menuOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
       if(removing){ select(ix); return; }
       focus="row"; clearBtns(); select(ix); });
-    t.addEventListener("click", function(){ if(moving||pickerOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
+    t.addEventListener("click", function(){ if(moving||pickerOpen||menuOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
       if(removing){ removeAt(ix); return; } select(ix); opts.action(); });
     al.addEventListener("click", function(ev){ ev.stopPropagation(); if(moving) moveSel(-1); });
     ar.addEventListener("click", function(ev){ ev.stopPropagation(); if(moving) moveSel(1); });
@@ -250,12 +268,13 @@
   }
 
   /* ---------- home list (user-editable, persisted) ---------- */
-  var focus="row", moving=false, removing=false, pickerOpen=false;
+  var focus="row", moving=false, removing=false, pickerOpen=false, menuOpen=false;
   var SETTINGS_PKGS=["com.android.tv.settings","com.android.settings"];
   // Default order used the FIRST time only; after that the saved order wins.
   var DEFAULTS=[["com.google.android.youtube"],["antik.sk.tvklan"],["al.rtsh.tani"],
     ["sk.antik.tvklan"],["com.ibostore.meplayerib4k","com.ibpro.player"],
-    ["com.android.vending"],["::settings"]];
+    ["com.android.vending"],
+    ["cm.aptoidetv.pt.cultraview_nogms"],["com.android.browser"],["com.cultraview.newfilemanager"],["::settings"]];
   function isInstalled(pkg){ try{ return !!(hasBridge() && Android.getLabel(pkg)); }catch(e){ return false; } }
   function loadHome(){
     var list=null;
@@ -283,7 +302,7 @@
     var c=Android.getIcon(pkg); return (c&&c.length>30)?c:"";
   }
   function tileAction(pkg){
-    if(pkg==="::settings") return function(){ Android.openSettings(); };
+    if(pkg==="::settings") return function(){ openMenu(); };
     return function(){ Android.launchApp(pkg); };
   }
   function renderTiles(){
@@ -319,14 +338,14 @@
     if(cb){
       if(!(typeof Android!=="undefined" && Android && Android.cleanRam)) cb.classList.add("hidden");
       else { cb.addEventListener("click", function(){ doClean(); });
-             cb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusRam(); }); }
+             cb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen&&!menuOpen) focusRam(); }); }
     }
     var ab=document.getElementById("addBtn");
     if(ab){ ab.addEventListener("click", function(){ openPicker(); });
-            ab.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusAdd(); }); }
+            ab.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen&&!menuOpen) focusAdd(); }); }
     var rb=document.getElementById("removeBtn");
     if(rb){ rb.addEventListener("click", function(){ toggleRemove(); });
-            rb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusRemove(); }); }
+            rb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen&&!menuOpen) focusRemove(); }); }
   })();
 
   /* ---------- TV inputs: HDMI 1-3 + Live TV (top-middle) ---------- */
@@ -353,8 +372,8 @@
   (function initInputs(){
     var e=inpEls();
     for(var i=0;i<e.length;i++) (function(ix){
-      e[ix].addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusInput(ix); });
-      e[ix].addEventListener("click", function(){ if(!moving&&!removing&&!pickerOpen){ focusInput(ix); openInput(ix); } });
+      e[ix].addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen&&!menuOpen) focusInput(ix); });
+      e[ix].addEventListener("click", function(){ if(!moving&&!removing&&!pickerOpen&&!menuOpen){ focusInput(ix); openInput(ix); } });
     })(i);
   })();
 
@@ -461,6 +480,45 @@
   }
   function closePicker(){ document.getElementById("picker").classList.add("hidden"); pickerOpen=false; }
 
+  /* ---------- simple settings menu ---------- */
+  var S='<svg viewBox="0 0 24 24" fill="#fff">';
+  var SMENU=[
+    ["#","TV"],
+    ["channels","TV channels",'<path d="M21 6h-7.6l3.3-3.3-.7-.7-4 4-4-4-.7.7L10.600 6H3a2 2 0 0 0-2 2v12c0 1.100.9 2 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"/>'],
+    ["tv","Picture & sound",'<path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>'],
+    ["#","Device"],
+    ["wifi","Network",'<path d="M12 21L24 6C19.500 2.700 15.500 2 12 2S4.500 2.700 0 6z"/>'],
+    ["bt","Bluetooth",'<path d="M17.700 7.700L12 2h-1v7.600L6.400 5 5 6.400 10.600 12 5 17.600 6.400 19l4.600-4.600V22h1l5.700-5.700-4.300-4.300 4.300-4.300zM13 5.800l1.900 1.900L13 9.600V5.800zm1.900 10.500L13 18.200v-3.800l1.900 1.900z"/>'],
+    ["apps","Apps",'<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/>'],
+    ["time","Date & time",'<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.200 3.200.8-1.300-4.500-2.700z"/>'],
+    ["lang","Language",'<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.900A8 8 0 0 1 4.200 10.200L9 15v1a2 2 0 0 0 2 2v1.900zm6.900-2.500A2 2 0 0 0 16 16h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.4a8 8 0 0 1 2.900 12.800z"/>'],
+    ["all","All settings",'<path d="M19.400 13a7.500 7.500 0 0 0 0-2l2.100-1.600a.5.5 0 0 0 .1-.6l-2-3.500a.5.5 0 0 0-.6-.2l-2.500 1a7.300 7.300 0 0 0-1.700-1l-.4-2.600a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.100a7.700 7.700 0 0 0-1.700 1l-2.500-1a.5.5 0 0 0-.6.2l-2 3.500a.5.5 0 0 0 .1.600L4.500 11a7.900 7.900 0 0 0 0 2l-2.100 1.600a.5.5 0 0 0-.1.600l2 3.500c.1.200.4.300.6.200l2.500-1c.5.400 1.100.700 1.700 1l.4 2.600c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.600a7.300 7.300 0 0 0 1.700-1l2.500 1c.2.100.5 0 .6-.2l2-3.500a.5.5 0 0 0-.1-.600L19.400 13zM12 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z"/>']
+  ];
+  var smSel=0;
+  (function initMenu(){
+    var g=document.getElementById("smenuGrid");
+    var rows=SMENU; SMENU=[];                // SMENU keeps only the selectable rows
+    rows.forEach(function(m){
+      if(m[0]==="#"){ var t=document.createElement("div"); t.className="shead"; t.textContent=m[1]; g.appendChild(t); return; }
+      var ix=SMENU.length; SMENU.push(m);
+      var c=document.createElement("div"); c.className="sitem"; c.innerHTML=S+m[2]+"</svg>";
+      var l=document.createElement("div"); l.className="sl"; l.textContent=m[1]; c.appendChild(l);
+      c.addEventListener("mouseenter", function(){ smSelect(ix); });
+      c.addEventListener("click", function(){ smSelect(ix); openMenuItem(); });
+      g.appendChild(c); m.cell=c;
+    });
+  })();
+  function smSelect(i){
+    if(i<0||i>=SMENU.length) return;
+    SMENU[smSel].cell.classList.remove("sel"); smSel=i; SMENU[i].cell.classList.add("sel");
+  }
+  function openMenu(){ menuOpen=true; document.getElementById("smenu").classList.remove("hidden"); smSelect(0); }
+  function closeMenu(){ menuOpen=false; document.getElementById("smenu").classList.add("hidden"); }
+  function openMenuItem(){
+    var ok=false; try{ ok=Android.openSetting(SMENU[smSel][0]); }catch(e){ ok=false; }
+    if(!ok) showToast(SMENU[smSel][1]+" is not available on this device");
+  }
+
   /* ---------- RAM clean ---------- */
   var _toastT=null;
   function showToast(msg){
@@ -495,6 +553,14 @@
       else if(dir==="right") pkSelect(pkSel+1);
       else if(dir==="up") pkSelect(pkSel-cols);
       else if(dir==="down") pkSelect(pkSel+cols);
+      return;
+    }
+    // --- settings menu open ---
+    if(menuOpen){
+      if(dir==="back") closeMenu();
+      else if(dir==="enter") openMenuItem();
+      else if(dir==="up") smSelect(smSel-1);
+      else if(dir==="down") smSelect(smSel+1);
       return;
     }
     // --- move (reorder) mode ---
@@ -557,7 +623,12 @@
     if(m[k]){ navKey(m[k]); e.preventDefault(); }
   });
 
-  window.onLauncherResume=function(){ home=loadHome(); saveHome(); build(); refreshInputs(); };
+  window.onLauncherResume=function(){
+    refreshInputs();
+    if(menuOpen) return;                     // back from a settings screen: stay in the menu
+    home=loadHome(); saveHome(); build();
+  };
+  window.onLauncherHome=function(){ if(menuOpen) closeMenu(); if(pickerOpen) closePicker(); };  // Home pressed
 
   build(); refreshInputs();
 })();

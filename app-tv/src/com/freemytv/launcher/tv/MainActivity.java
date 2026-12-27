@@ -62,6 +62,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) js("window.onLauncherResume && onLauncherResume()");
+        leaveTvInput();
+    }
+
+    // Home pressed while the launcher is already open (singleTask).
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        js("window.onLauncherHome && onLauncherHome()");
     }
 
     private void hideBars() {
@@ -187,6 +195,56 @@ public class MainActivity extends Activity {
         return byOrder;
     }
 
+    // ---- MStar / Cultraview TVs (e.g. Galatec, board CV358H-T42) ----------
+    // These do not register their inputs with Android's TvInputManager. Their
+    // own TV app switches the source from an "inputSrc" extra instead.
+    private static final String MSTAR_TV = "mstar.tvsetting.ui.intent.action.RootActivity";
+    private static final int[] MSTAR_HDMI = { 23, 24, 25 };   // HDMI 1, 2, 3
+    private static final int MSTAR_DTV = 28;
+    private static final int MSTAR_STORAGE = 34;              // "no TV input": apps and home screen
+
+    private boolean isMstarTv() {
+        return getPackageManager().resolveActivity(new Intent(MSTAR_TV), 0) != null;
+    }
+
+    // The source is switched BEFORE the TV app opens (as the TV's own home screen
+    // does): coming from "no input", the TV app would restore its previous source
+    // and override the one asked for.
+    private boolean openMstarSource(final int src) {
+        new Thread(new Runnable() {
+            public void run() {
+                setMstarSource(src);
+                Intent i = new Intent(MSTAR_TV);
+                i.putExtra("task_tag", "input_source_changed");
+                i.putExtra("inputSrc", src);
+                tryStart(i);
+            }
+        }).start();
+        return true;
+    }
+
+    private synchronized void setMstarSource(int src) {
+        try {
+            Class<?> c = Class.forName("com.mstar.android.tv.TvCommonManager");
+            Object m = c.getMethod("getInstance").invoke(null);
+            int cur = (Integer) c.getMethod("getCurrentTvInputSource").invoke(m);
+            if (cur != src) c.getMethod("setInputSource", int.class).invoke(m, src);
+        } catch (Throwable t) {
+            android.util.Log.w("FreeMyTv", "setMstarSource " + src, t);
+        }
+    }
+
+    // MStar TVs keep the last HDMI/TV input running (with sound) behind the home
+    // screen; switch it off when the launcher is shown.
+    private void leaveTvInput() {
+        if (!isMstarTv()) return;
+        new Thread(new Runnable() {
+            public void run() {
+                setMstarSource(MSTAR_STORAGE);
+            }
+        }).start();
+    }
+
     private boolean tryStart(Intent i) {
         if (i == null) return false;
         try {
@@ -198,25 +256,40 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Never resume a settings page left open earlier (they share one task).
+    private static Intent fresh(String action) {
+        return new Intent(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    }
+
+    private static Intent tvSettings(String activity) {
+        return new Intent(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .setClassName("com.android.tv.settings", "com.android.tv.settings" + activity);
+    }
+
     public class Bridge {
 
         // JSON array of the HDMI port numbers this device reports, e.g. [1,2,3].
         @JavascriptInterface
         public String hdmiPorts() {
-            return new JSONArray(hdmiInputs().keySet()).toString();
+            TreeMap<Integer, String> in = hdmiInputs();
+            if (in.isEmpty() && isMstarTv()) return "[1,2,3]";
+            return new JSONArray(in.keySet()).toString();
         }
 
         // Switch to an HDMI port. The TV's own TV app handles this intent.
         @JavascriptInterface
         public boolean openHdmi(int port) {
             String id = hdmiInputs().get(port);
-            if (id == null) return false;
+            if (id == null)
+                return port >= 1 && port <= MSTAR_HDMI.length && isMstarTv()
+                        && openMstarSource(MSTAR_HDMI[port - 1]);
             return tryStart(new Intent(Intent.ACTION_VIEW,
                     TvContract.buildChannelUriForPassthroughInput(id)));
         }
 
         @JavascriptInterface
         public boolean openLiveTv() {
+            if (isMstarTv() && openMstarSource(MSTAR_DTV)) return true;
             if (tryStart(new Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI))) return true;
             PackageManager pm = getPackageManager();
             for (String pkg : LIVE_TV_PKGS) {
@@ -317,6 +390,33 @@ public class MainActivity extends Activity {
             }
         }
 
+        // One entry of the settings menu. All open the standard Android TV screens,
+        // except picture and channels, which only the TV maker's menu has.
+        @JavascriptInterface
+        public boolean openSetting(String key) {
+            if ("tv".equals(key))
+                return tryStart(fresh("com.cultraview.ctvmenu.ui.intent.action.MAINMENU"))
+                        || tryStart(fresh(Settings.ACTION_DISPLAY_SETTINGS));
+            if ("channels".equals(key)) {
+                if (!openLiveTv()) return false;
+                if (isMstarTv()) web.postDelayed(new Runnable() {   // channel search needs the TV app running
+                    public void run() { tryStart(fresh("com.cultraview.ctvmenu.ui.intent.action.MAINMENU")); }
+                }, 3500);
+                return true;
+            }
+            if ("wifi".equals(key))
+                return tryStart(tvSettings(".connectivity.NetworkActivity"))
+                        || tryStart(fresh(Settings.ACTION_WIFI_SETTINGS));
+            if ("lang".equals(key))
+                return tryStart(tvSettings(".system.LanguageActivity"))
+                        || tryStart(fresh(Settings.ACTION_LOCALE_SETTINGS));
+            if ("bt".equals(key)) return tryStart(fresh(Settings.ACTION_BLUETOOTH_SETTINGS));
+            if ("apps".equals(key)) return tryStart(fresh(Settings.ACTION_APPLICATION_SETTINGS));
+            if ("time".equals(key)) return tryStart(fresh(Settings.ACTION_DATE_SETTINGS));
+            openSettings();
+            return true;
+        }
+
         @JavascriptInterface
         public void openSettings() {
             // Prefer the proper Android TV settings panel (the clean "normal OS"
@@ -326,7 +426,7 @@ public class MainActivity extends Activity {
             try {
                 Intent tv = new Intent(Intent.ACTION_MAIN);
                 tv.setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings");
-                tv.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                tv.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 if (getPackageManager().resolveActivity(tv, 0) != null) {
                     startActivity(tv);
                     return;
