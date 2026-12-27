@@ -305,13 +305,17 @@ public class MainActivity extends Activity {
             PackageManager pm = getPackageManager();
             Intent i = new Intent(Intent.ACTION_MAIN);
             i.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> apps = pm.queryIntentActivities(i, 0);
+            List<ResolveInfo> apps = new ArrayList<ResolveInfo>(pm.queryIntentActivities(i, 0));
+            // TV apps (e.g. YouTube for Android TV) are only listed under LEANBACK.
+            apps.addAll(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0));
+            java.util.HashSet<String> seen = new java.util.HashSet<String>();
             JSONArray arr = new JSONArray();
             String self = getPackageName();
             for (ResolveInfo ri : apps) {
                 String pkg = ri.activityInfo.packageName;
                 if (pkg == null) continue;
-                if (pkg.equals(self)) continue;
+                if (pkg.equals(self) || !seen.add(pkg)) continue;
                 // Hide other launchers / home screens so we don't offer a way out.
                 if (pkg.equals("com.tvlauncher")) continue;
                 if (pkg.equals("com.swe.dgbluancher")) continue;

@@ -16,7 +16,7 @@ function Assert-Ok($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit
 $APP = Join-Path $PSScriptRoot 'app-tv'
 $OUT = Join-Path $PSScriptRoot 'build\tv'
 $DIST = Join-Path $PSScriptRoot 'dist'
-$VCODE = 22
+$VCODE = 23
 $VNAME = '2.7.1-galatec'
 $APK = "$DIST\FreeMyTv-AndroidTV-v$VNAME.apk"
 
