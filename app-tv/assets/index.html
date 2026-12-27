@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Free My TV</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#000;
+    font-family:"Roboto","Segoe UI",system-ui,sans-serif; color:#fff;
+    -webkit-user-select:none; user-select:none; cursor:default; }
+
+  /* wallpaper slideshow */
+  .bg { position:fixed; top:0; left:0; width:100%; height:100%;
+    background-size:cover; background-position:center;
+    opacity:0; transition:opacity 1.6s ease; will-change:opacity; }
+  .bg.show { opacity:1; }
+  #dim { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none;
+    background:linear-gradient(90deg, rgba(0,0,0,.46) 0%, rgba(0,0,0,.24) 38%, rgba(0,0,0,.10) 70%, rgba(0,0,0,.26) 100%); }
+
+  /* clock */
+  #clock { position:fixed; top:5.5vh; left:5vw; z-index:5; text-shadow:0 2px 14px rgba(0,0,0,.6); }
+  #time { font-size:7.4vw; font-weight:700; line-height:1; letter-spacing:1px; }
+  #date { font-size:1.9vw; font-weight:400; opacity:.9; margin-top:.6vh; }
+
+  /* tile row - centered */
+  #stage { position:fixed; top:0; left:0; width:100vw; height:100vh; z-index:4;
+    display:flex; align-items:center; justify-content:flex-start;
+    overflow-x:auto; overflow-y:hidden; scroll-behavior:smooth;
+    -webkit-mask-image:linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%);
+            mask-image:linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%); }
+  #stage::-webkit-scrollbar { display:none; }
+  #row { margin:0 auto; display:flex; padding:0 5vmin;
+    align-items:center; justify-content:center; flex-wrap:nowrap; }
+
+  /* Chrome-74 compatible: use margins, not flex gap */
+  .tile { position:relative; flex:0 0 auto; width:24vmin; margin:0 2vmin; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; }
+  .card { position:relative; width:24vmin; height:24vmin; border-radius:3vmin;
+    background:rgba(28,32,40,.80);
+    border:0.45vmin solid transparent; display:flex; align-items:center; justify-content:center;
+    box-shadow:0 10px 30px rgba(0,0,0,.45); overflow:hidden;
+    transition:transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease; }
+  .card img { width:62%; height:62%; object-fit:contain; }
+  .card .glyph { font-size:11vmin; opacity:.92; line-height:1; }
+  .label { font-size:2.6vmin; font-weight:500; opacity:.92; text-align:center;
+    margin-top:3vmin; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:26vmin;
+    text-shadow:0 2px 10px rgba(0,0,0,.6); }
+
+  .tile.sel .card { transform:scale(1.08); border-color:#fff; background:rgba(44,50,62,.92);
+    box-shadow:0 16px 46px rgba(0,0,0,.6), 0 0 0 4px rgba(255,255,255,.12); }
+  .tile.sel .label { opacity:1; font-weight:700; }
+
+  #hint { position:fixed; bottom:3vh; left:0; right:0; text-align:center; z-index:5;
+    font-size:1.2vw; opacity:.45; text-shadow:0 2px 8px rgba(0,0,0,.6); }
+
+  /* toast (RAM clean feedback) */
+  #toast { position:fixed; left:50%; bottom:10vh; z-index:20;
+    transform:translateX(-50%) translateY(1vh);
+    background:rgba(20,24,30,.94); color:#fff; font-size:2.1vmin; font-weight:600;
+    padding:1.6vmin 3.4vmin; border-radius:2vmin; border:0.35vmin solid rgba(255,255,255,.18);
+    box-shadow:0 12px 40px rgba(0,0,0,.6); opacity:0; pointer-events:none;
+    transition:opacity .25s ease, transform .25s ease; white-space:nowrap; }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  /* corner buttons: Free RAM (top-right) & Add app (bottom-left) - same size/shape */
+  .cbtn { position:fixed; z-index:9; display:flex; align-items:center; justify-content:center;
+    min-width:16vmin; box-sizing:border-box;
+    background:rgba(28,32,40,.72); border:0.3vmin solid rgba(255,255,255,.16);
+    border-radius:1.6vmin; padding:0.9vmin 1.8vmin; cursor:pointer;
+    font-size:1.55vmin; font-weight:600; opacity:.88;
+    box-shadow:0 6px 20px rgba(0,0,0,.4); text-shadow:0 2px 8px rgba(0,0,0,.5);
+    transition:transform .16s ease, border-color .16s ease, background .16s ease, opacity .16s ease; }
+  .cbtn .cg { font-size:2.2vmin; margin-right:0.8vmin; line-height:1; }
+  .cbtn.sel { border-color:#fff; background:rgba(46,52,64,.96); opacity:1;
+    transform:scale(1.08); box-shadow:0 0 0 3px rgba(255,255,255,.14), 0 8px 24px rgba(0,0,0,.5); }
+  .cbtn.hidden { display:none; }
+  #cleanBtn  { top:4.2vh; right:4vw; }
+  #addBtn    { bottom:4.2vh; left:4vw; }
+  #removeBtn { bottom:4.2vh; right:4vw; }
+
+  /* TV inputs (top-middle): HDMI 1-3 + Live TV - deliberately smaller than the app tiles */
+  #inputs { position:fixed; top:4.2vh; left:50%; z-index:8; display:flex;
+    -webkit-transform:translateX(-50%); transform:translateX(-50%); }
+  .inp { width:10.5vmin; margin:0 0.9vmin; cursor:pointer; opacity:.9;
+    display:flex; flex-direction:column; align-items:center; }
+  .inp .ic { width:9vmin; height:9vmin; border-radius:1.8vmin; display:flex; align-items:center; justify-content:center;
+    background:rgba(28,32,40,.72); border:0.3vmin solid rgba(255,255,255,.16); box-shadow:0 6px 20px rgba(0,0,0,.4);
+    transition:transform .16s ease, border-color .16s ease, background .16s ease; }
+  .inp svg { width:5.6vmin; height:5.6vmin; }
+  .inp .il { font-size:1.9vmin; font-weight:600; margin-top:1.1vmin; white-space:nowrap; text-shadow:0 2px 8px rgba(0,0,0,.7); }
+  .inp.off { opacity:.42; }
+  .inp.sel { opacity:1; }
+  .inp.sel .ic { border-color:#fff; background:rgba(46,52,64,.96); transform:scale(1.08);
+    box-shadow:0 0 0 3px rgba(255,255,255,.14), 0 8px 24px rgba(0,0,0,.5); }
+
+  /* reorder (move) & remove modes - tiles jiggle */
+  @-webkit-keyframes jiggle { 0%{-webkit-transform:rotate(-1.5deg);} 50%{-webkit-transform:rotate(1.5deg);} 100%{-webkit-transform:rotate(-1.5deg);} }
+  @keyframes jiggle { 0%{transform:rotate(-1.5deg);} 50%{transform:rotate(1.5deg);} 100%{transform:rotate(-1.5deg);} }
+  body.arranging .tile .card, body.removing .tile .card { -webkit-animation:jiggle .3s ease-in-out infinite; animation:jiggle .3s ease-in-out infinite; }
+  .tile .arrow { position:absolute; top:12vmin; margin-top:-3vmin; width:6vmin; height:6vmin; border-radius:50%;
+    display:none; align-items:center; justify-content:center; font-size:3.2vmin; color:#fff; z-index:7;
+    background:rgba(0,0,0,.6); border:0.3vmin solid rgba(255,255,255,.6); cursor:pointer; }
+  .tile .arrow.al { left:-3.2vmin; }
+  .tile .arrow.ar { right:-3.2vmin; }
+  .tile.moving .card { border-color:#fff !important; -webkit-animation:none !important; animation:none !important;
+    box-shadow:0 0 0 4px rgba(255,255,255,.35), 0 18px 46px rgba(0,0,0,.6); transform:scale(1.12); }
+  .tile.moving .arrow { display:flex; }
+
+  /* remove mode - each tile gets an X badge; selected tile's X turns red */
+  .tile .rm { position:absolute; top:-1vmin; right:-1vmin; width:5.6vmin; height:5.6vmin; border-radius:50%;
+    display:none; align-items:center; justify-content:center; font-size:3vmin; font-weight:700; color:#fff; z-index:8;
+    background:rgba(40,44,52,.95); border:0.3vmin solid rgba(255,255,255,.55); cursor:pointer; }
+  body.removing .tile .rm { display:flex; }
+  body.removing .tile.sel .rm { background:#e23b3b; border-color:#fff; transform:scale(1.14);
+    box-shadow:0 0 0 3px rgba(226,59,59,.4); }
+
+  /* app picker overlay */
+  #picker { position:fixed; top:0; left:0; width:100%; height:100%; z-index:30;
+    background:rgba(0,0,0,.72); display:flex; align-items:center; justify-content:center; }
+  #picker.hidden { display:none; }
+  #pickerPanel { width:84vw; height:82vh; background:rgba(20,24,30,.98);
+    border:0.3vmin solid rgba(255,255,255,.12); border-radius:2.4vmin; padding:3vmin;
+    display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,.7); }
+  #pickerTitle { font-size:2.6vmin; font-weight:700; margin-bottom:2vmin; }
+  #pickerGrid { flex:1; overflow-y:auto; overflow-x:hidden; display:flex; flex-wrap:wrap; align-content:flex-start; }
+  #pickerGrid::-webkit-scrollbar { width:1vmin; }
+  #pickerGrid::-webkit-scrollbar-thumb { background:rgba(255,255,255,.2); border-radius:1vmin; }
+  .pcell { width:15vmin; margin:1.1vmin; padding:1.2vmin 0.6vmin; border-radius:1.6vmin;
+    display:flex; flex-direction:column; align-items:center; cursor:pointer; border:0.3vmin solid transparent; }
+  .pcell img { width:8.5vmin; height:8.5vmin; object-fit:contain; }
+  .pcell .pg { font-size:7vmin; line-height:8.5vmin; }
+  .pcell .pl { font-size:1.5vmin; margin-top:1vmin; text-align:center; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; max-width:14vmin; opacity:.92; }
+  .pcell.sel { border-color:#fff; background:rgba(255,255,255,.10); transform:scale(1.05); }
+  #pickerHint { margin-top:2vmin; font-size:1.5vmin; opacity:.5; text-align:center; }
+</style>
+</head>
+<body>
+  <div id="bgA" class="bg"></div>
+  <div id="bgB" class="bg"></div>
+  <div id="dim"></div>
+
+  <div id="clock"><div id="time">--:--</div><div id="date">&nbsp;</div></div>
+
+  <div id="inputs">
+    <div class="inp" data-k="1"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 7h19v6l-3 4h-13l-3-4z"/><path d="M7 11h10"/></svg></div><div class="il">HDMI 1</div></div>
+    <div class="inp" data-k="2"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 7h19v6l-3 4h-13l-3-4z"/><path d="M7 11h10"/></svg></div><div class="il">HDMI 2</div></div>
+    <div class="inp" data-k="3"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 7h19v6l-3 4h-13l-3-4z"/><path d="M7 11h10"/></svg></div><div class="il">HDMI 3</div></div>
+    <div class="inp" data-k="tv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="12.5" rx="2"/><path d="M8 3l4 4.5L16 3"/><path d="M10.2 11v5.4l4.6-2.7z" fill="#fff"/></svg></div><div class="il">Live TV</div></div>
+  </div>
+
+  <div id="stage"><div id="row"></div></div>
+  <div id="hint">Use the arrows to move &middot; OK to open &middot; hold OK to rearrange</div>
+  <div id="cleanBtn" class="cbtn"><span class="cg">&#8635;</span>Free RAM</div>
+  <div id="addBtn" class="cbtn"><span class="cg">&#43;</span>Add app</div>
+  <div id="removeBtn" class="cbtn"><span class="cg">&#10005;</span>Remove</div>
+  <div id="toast"></div>
+
+  <div id="picker" class="hidden">
+    <div id="pickerPanel">
+      <div id="pickerTitle">Add an app to the home screen</div>
+      <div id="pickerGrid"></div>
+      <div id="pickerHint">Arrows to move &middot; OK to add &middot; Back to close</div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- clock ---------- */
+  function two(n){ return (n<10?"0":"")+n; }
+  var DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  var MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  function tick(){
+    var d=new Date();
+    document.getElementById("time").textContent = two(d.getHours())+":"+two(d.getMinutes());
+    document.getElementById("date").textContent = DAYS[d.getDay()]+", "+d.getDate()+" "+MON[d.getMonth()];
+  }
+  tick(); setInterval(tick,1000*10);
+
+  /* ---------- wallpaper slideshow (every 10 min, persisted) ---------- */
+  var WP=[]; for(var i=1;i<=8;i++) WP.push("wp"+i+".jpg");
+  WP.forEach(function(u){ var im=new Image(); im.src=u; });
+  var a=document.getElementById("bgA"), b=document.getElementById("bgB");
+  var front=a, back=b;
+  var ROT=10*60*1000;
+  // Remember which wallpaper is showing so returning from an app (which may
+  // reload the launcher) keeps the SAME background instead of a new random one.
+  function loadState(){
+    try{
+      var idx=parseInt(localStorage.getItem("wpIdx"),10);
+      var ts=parseInt(localStorage.getItem("wpTs"),10);
+      if(isNaN(idx)||idx<0||idx>=WP.length){ idx=Math.floor(Math.random()*WP.length); ts=Date.now(); }
+      if(isNaN(ts)) ts=Date.now();
+      var elapsed=Date.now()-ts;
+      if(elapsed>=ROT){ var steps=Math.floor(elapsed/ROT); idx=(idx+steps)%WP.length; ts=ts+steps*ROT; }
+      return {idx:idx, ts:ts};
+    }catch(e){ return {idx:Math.floor(Math.random()*WP.length), ts:Date.now()}; }
+  }
+  function saveState(){ try{ localStorage.setItem("wpIdx",wi); localStorage.setItem("wpTs",wts); }catch(e){} }
+  var _st=loadState(), wi=_st.idx, wts=_st.ts; saveState();
+  function showWall(idx){
+    back.style.backgroundImage="url('"+WP[idx]+"')";
+    back.classList.add("show"); front.classList.remove("show");
+    var t=front; front=back; back=t;
+  }
+  showWall(wi);
+  setInterval(function(){
+    if(Date.now()-wts>=ROT){ wi=(wi+1)%WP.length; wts=wts+ROT; saveState(); showWall(wi); }
+  }, 30*1000);
+
+  /* ---------- tiles ---------- */
+  var row=document.getElementById("row");
+  var tiles=[]; var sel=0;
+
+  function hasBridge(){ return (typeof Android!=="undefined" && Android && Android.listApps); }
+
+  function makeTile(opts){
+    var t=document.createElement("div"); t.className="tile";
+    var card=document.createElement("div"); card.className="card";
+    if(opts.icon){ var img=document.createElement("img"); img.src=opts.icon; card.appendChild(img); }
+    else { var g=document.createElement("div"); g.className="glyph"; g.textContent=opts.glyph||"\u2756"; card.appendChild(g); }
+    var lab=document.createElement("div"); lab.className="label"; lab.textContent=opts.label;
+    // side arrows (only visible while this tile is being moved)
+    var al=document.createElement("div"); al.className="arrow al"; al.innerHTML="&#9664;";
+    var ar=document.createElement("div"); ar.className="arrow ar"; ar.innerHTML="&#9654;";
+    var rm=document.createElement("div"); rm.className="rm"; rm.innerHTML="&#10005;";
+    t.appendChild(card); t.appendChild(lab); t.appendChild(al); t.appendChild(ar); t.appendChild(rm);
+    t._action=opts.action;
+    // Mouse: hover highlights; click opens (or removes in remove mode); arrows move; X removes.
+    t.addEventListener("mouseenter", function(){ if(moving||pickerOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
+      if(removing){ select(ix); return; }
+      focus="row"; clearBtns(); select(ix); });
+    t.addEventListener("click", function(){ if(moving||pickerOpen) return; var ix=tiles.indexOf(t); if(ix<0) return;
+      if(removing){ removeAt(ix); return; } select(ix); opts.action(); });
+    al.addEventListener("click", function(ev){ ev.stopPropagation(); if(moving) moveSel(-1); });
+    ar.addEventListener("click", function(ev){ ev.stopPropagation(); if(moving) moveSel(1); });
+    rm.addEventListener("click", function(ev){ ev.stopPropagation(); var ix=tiles.indexOf(t); if(ix>=0) removeAt(ix); });
+    row.appendChild(t); tiles.push(t);
+  }
+
+  function select(i){
+    if(!tiles.length) return;
+    if(i<0) i=0; if(i>tiles.length-1) i=tiles.length-1;
+    tiles[sel] && tiles[sel].classList.remove("sel");
+    sel=i; tiles[sel].classList.add("sel");
+    tiles[sel].scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"});
+  }
+
+  /* ---------- home list (user-editable, persisted) ---------- */
+  var focus="row", moving=false, removing=false, pickerOpen=false;
+  var SETTINGS_PKGS=["com.android.tv.settings","com.android.settings"];
+  // Default order used the FIRST time only; after that the saved order wins.
+  var DEFAULTS=[["com.google.android.youtube"],["antik.sk.tvklan"],["al.rtsh.tani"],
+    ["sk.antik.tvklan"],["com.ibostore.meplayerib4k","com.ibpro.player"],
+    ["com.android.vending"],["::settings"]];
+  function isInstalled(pkg){ try{ return !!(hasBridge() && Android.getLabel(pkg)); }catch(e){ return false; } }
+  function loadHome(){
+    var list=null;
+    try{ list=JSON.parse(localStorage.getItem("homeApps")||"null"); }catch(e){ list=null; }
+    if(!list || !list.length){
+      list=[];
+      DEFAULTS.forEach(function(c){
+        if(c[0]==="::settings"){ list.push("::settings"); return; }
+        for(var i=0;i<c.length;i++){ if(isInstalled(c[i])){ list.push(c[i]); break; } }
+      });
+    }
+    // drop anything no longer installed (keep the Settings token)
+    list=list.filter(function(p){ return p==="::settings" || isInstalled(p); });
+    return list;
+  }
+  function saveHome(){ try{ localStorage.setItem("homeApps", JSON.stringify(home)); }catch(e){} }
+  var home=loadHome(); saveHome();
+
+  function tileLabel(pkg){
+    if(pkg==="::settings"){ for(var i=0;i<SETTINGS_PKGS.length;i++){ var l=Android.getLabel(SETTINGS_PKGS[i]); if(l) return l; } return "Settings"; }
+    return Android.getLabel(pkg);
+  }
+  function tileIcon(pkg){
+    if(pkg==="::settings"){ for(var i=0;i<SETTINGS_PKGS.length;i++){ var ic=Android.getIcon(SETTINGS_PKGS[i]); if(ic&&ic.length>30) return ic; } return ""; }
+    var c=Android.getIcon(pkg); return (c&&c.length>30)?c:"";
+  }
+  function tileAction(pkg){
+    if(pkg==="::settings") return function(){ Android.openSettings(); };
+    return function(){ Android.launchApp(pkg); };
+  }
+  function renderTiles(){
+    row.innerHTML=""; tiles=[];
+    if(hasBridge()){
+      home.forEach(function(pkg){
+        var label=tileLabel(pkg); if(!label) return;
+        makeTile({ label:label, icon:tileIcon(pkg), glyph:(pkg==="::settings"?"\u2699":"\u25B6"), action:tileAction(pkg) });
+      });
+    }
+    if(!tiles.length){ makeTile({label:"No apps", glyph:"\u2756", action:function(){}}); }
+  }
+  function build(){
+    renderTiles();
+    moving=false; removing=false;
+    document.body.classList.remove("arranging"); document.body.classList.remove("removing");
+    focus="row"; onClean=false;
+    clearBtns();
+    sel=0; select(0);
+  }
+
+  /* ---------- corner buttons (Free RAM top-right / Add app bottom-left) ---------- */
+  var onClean=false, inpSel=0;
+  function available(id){ var el=document.getElementById(id); return el && !el.classList.contains("hidden"); }
+  function setBtnSel(id,on){ var el=document.getElementById(id); if(el) el.classList.toggle("sel",!!on); }
+  function clearBtns(){ setBtnSel("cleanBtn",false); setBtnSel("addBtn",false); setBtnSel("removeBtn",false); clearInputs(); }
+  function focusRow(){ focus="row"; onClean=false; clearBtns(); if(tiles[sel]) tiles[sel].classList.add("sel"); }
+  function focusRam(){ if(!available("cleanBtn")) return; focus="ram"; onClean=true; if(tiles[sel]) tiles[sel].classList.remove("sel"); clearBtns(); setBtnSel("cleanBtn",true); }
+  function focusAdd(){ if(!available("addBtn")) return; focus="add"; onClean=false; if(tiles[sel]) tiles[sel].classList.remove("sel"); clearBtns(); setBtnSel("addBtn",true); }
+  function focusRemove(){ if(!available("removeBtn")) return; focus="remove"; onClean=false; if(tiles[sel]) tiles[sel].classList.remove("sel"); clearBtns(); setBtnSel("removeBtn",true); }
+  (function initCorner(){
+    var cb=document.getElementById("cleanBtn");
+    if(cb){
+      if(!(typeof Android!=="undefined" && Android && Android.cleanRam)) cb.classList.add("hidden");
+      else { cb.addEventListener("click", function(){ doClean(); });
+             cb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusRam(); }); }
+    }
+    var ab=document.getElementById("addBtn");
+    if(ab){ ab.addEventListener("click", function(){ openPicker(); });
+            ab.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusAdd(); }); }
+    var rb=document.getElementById("removeBtn");
+    if(rb){ rb.addEventListener("click", function(){ toggleRemove(); });
+            rb.addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusRemove(); }); }
+  })();
+
+  /* ---------- TV inputs: HDMI 1-3 + Live TV (top-middle) ---------- */
+  function inpEls(){ return document.getElementById("inputs").children; }
+  function clearInputs(){ var e=inpEls(); for(var i=0;i<e.length;i++) e[i].classList.remove("sel"); }
+  function focusInput(i){
+    var e=inpEls(); if(i<0) i=0; if(i>e.length-1) i=e.length-1;
+    focus="input"; onClean=false; inpSel=i;
+    if(tiles[sel]) tiles[sel].classList.remove("sel");
+    clearBtns(); e[i].classList.add("sel");
+  }
+  function openInput(i){
+    var k=inpEls()[i].getAttribute("data-k"), ok=false;
+    try{ ok = (k==="tv") ? Android.openLiveTv() : Android.openHdmi(parseInt(k,10)); }catch(e){ ok=false; }
+    if(!ok) showToast(k==="tv" ? "Live TV is not available on this device" : "HDMI "+k+" is not available on this device");
+  }
+  // Dim the ports this device does not report (e.g. a TV box has no HDMI inputs).
+  function refreshInputs(){
+    var have=[]; try{ have=JSON.parse(Android.hdmiPorts()||"[]"); }catch(e){ have=[]; }
+    var e=inpEls();
+    for(var i=0;i<e.length;i++){ var k=e[i].getAttribute("data-k");
+      if(k!=="tv") e[i].classList.toggle("off", have.indexOf(parseInt(k,10))<0); }
+  }
+  (function initInputs(){
+    var e=inpEls();
+    for(var i=0;i<e.length;i++) (function(ix){
+      e[ix].addEventListener("mouseenter", function(){ if(!moving&&!removing&&!pickerOpen) focusInput(ix); });
+      e[ix].addEventListener("click", function(){ if(!moving&&!removing&&!pickerOpen){ focusInput(ix); openInput(ix); } });
+    })(i);
+  })();
+
+  /* ---------- remove mode: wobble + X on each app, click to delete ---------- */
+  function enterRemove(){
+    if(removing || !home.length) return;
+    removing=true; moving=false;
+    document.body.classList.remove("arranging"); document.body.classList.add("removing");
+    focus="row"; clearBtns();
+    if(sel>tiles.length-1) sel=tiles.length-1; if(sel<0) sel=0;
+    select(sel);
+    showToast("Tap an app's \u2715 to remove \u00B7 Back when done");
+  }
+  function exitRemove(){
+    if(!removing) return;
+    removing=false; document.body.classList.remove("removing");
+    saveHome(); focusRow();
+    showToast("\u2713 Done");
+  }
+  function toggleRemove(){ if(removing) exitRemove(); else enterRemove(); }
+  function removeAt(i){
+    if(i<0 || i>=home.length) return;
+    var label=tileLabel(home[i])||home[i];
+    home.splice(i,1); saveHome();
+    if(!home.length){ removing=false; document.body.classList.remove("removing"); build(); showToast("\u2713 Removed "+label); return; }
+    renderTiles();
+    document.body.classList.add("removing");
+    sel=Math.max(0,Math.min(i,tiles.length-1));
+    tiles.forEach(function(t){ t.classList.remove("sel"); });
+    if(tiles[sel]){ tiles[sel].classList.add("sel"); tiles[sel].scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"}); }
+    showToast("\u2713 Removed "+label);
+  }
+
+  /* ---------- reorder (move) mode: hold OK, tiles jiggle, move with arrows, OK to place ---------- */
+  function enterMove(){
+    if(moving || focus!=="row" || !tiles.length) return;
+    moving=true; document.body.classList.add("arranging");
+    tiles.forEach(function(t){ t.classList.remove("moving","sel"); });
+    if(tiles[sel]) tiles[sel].classList.add("moving");
+    showToast("Move with \u25C0 \u25B6 \u00B7 OK to place");
+  }
+  function moveSel(dir){
+    if(!moving) return;
+    var j=sel+dir; if(j<0||j>=home.length) return;
+    var tmp=home[sel]; home[sel]=home[j]; home[j]=tmp;   // swap order
+    renderTiles(); sel=j;
+    tiles.forEach(function(t){ t.classList.remove("sel","moving"); });
+    if(tiles[sel]){ tiles[sel].classList.add("moving"); tiles[sel].scrollIntoView({behavior:"smooth",block:"nearest",inline:"center"}); }
+  }
+  function confirmMove(){
+    if(!moving) return;
+    moving=false; document.body.classList.remove("arranging");
+    tiles.forEach(function(t){ t.classList.remove("moving"); });
+    saveHome();
+    if(tiles[sel]) tiles[sel].classList.add("sel");
+    showToast("\u2713 Saved");
+  }
+
+  /* ---------- app picker (Add app) ---------- */
+  var pkList=[], pkSel=0;
+  function openPicker(){
+    if(pickerOpen || !hasBridge()) return;
+    var apps=[]; try{ apps=JSON.parse(Android.listApps()||"[]"); }catch(e){ apps=[]; }
+    var have={}; home.forEach(function(p){ have[p]=1; });
+    apps=apps.filter(function(a){ return a.pkg && !have[a.pkg]; });
+    apps.sort(function(a,b){ var x=(a.label||"").toLowerCase(), y=(b.label||"").toLowerCase(); return x<y?-1:(x>y?1:0); });
+    if(!have["::settings"]) apps.unshift({pkg:"::settings", label:"Settings"});  // always re-addable
+    pkList=apps; pkSel=0;
+    var grid=document.getElementById("pickerGrid"); grid.innerHTML="";
+    apps.forEach(function(a,ix){
+      var c=document.createElement("div"); c.className="pcell";
+      var ic=(a.pkg==="::settings")? tileIcon("::settings") : Android.getIcon(a.pkg);
+      if(ic&&ic.length>30){ var im=document.createElement("img"); im.src=ic; c.appendChild(im); }
+      else { var g=document.createElement("div"); g.className="pg"; g.textContent="\u25A3"; c.appendChild(g); }
+      var l=document.createElement("div"); l.className="pl"; l.textContent=a.label||a.pkg; c.appendChild(l);
+      c.addEventListener("mouseenter", function(){ pkSelect(ix); });
+      c.addEventListener("click", function(){ pkSelect(ix); addFromPicker(); });
+      grid.appendChild(c);
+    });
+    document.getElementById("picker").classList.remove("hidden");
+    pickerOpen=true; pkSelect(0);
+  }
+  function pkCells(){ return document.getElementById("pickerGrid").children; }
+  function pkSelect(i){
+    var cells=pkCells(); if(!cells.length) return;
+    if(i<0)i=0; if(i>cells.length-1)i=cells.length-1;
+    if(cells[pkSel]) cells[pkSel].classList.remove("sel");
+    pkSel=i; cells[pkSel].classList.add("sel");
+    cells[pkSel].scrollIntoView({block:"nearest"});
+  }
+  function pkCols(){
+    var cells=pkCells(); if(cells.length<2) return 1;
+    var top0=cells[0].offsetTop, n=0;
+    for(var i=0;i<cells.length;i++){ if(cells[i].offsetTop===top0) n++; else break; }
+    return Math.max(1,n);
+  }
+  function addFromPicker(){
+    if(!pickerOpen || !pkList.length) return;
+    var a=pkList[pkSel]; if(!a) return;
+    home.push(a.pkg); saveHome();
+    closePicker(); build();
+    select(tiles.length-1);
+    showToast("\u2713 Added "+(a.label||a.pkg));
+  }
+  function closePicker(){ document.getElementById("picker").classList.add("hidden"); pickerOpen=false; }
+
+  /* ---------- RAM clean ---------- */
+  var _toastT=null;
+  function showToast(msg){
+    var el=document.getElementById("toast");
+    el.textContent=msg; el.classList.add("show");
+    if(_toastT) clearTimeout(_toastT);
+    _toastT=setTimeout(function(){ el.classList.remove("show"); }, 2600);
+  }
+  var _cleaning=false;
+  function doClean(){
+    if(_cleaning || !hasBridge() || !Android.cleanRam) return;
+    _cleaning=true;
+    showToast("Cleaning\u2026");
+    // defer so the "Cleaning" toast paints before the (blocking) native call
+    setTimeout(function(){
+      var mb=0;
+      try{ mb=parseInt(Android.cleanRam(),10)||0; }catch(e){}
+      showToast(mb>0 ? ("\u2713 Freed "+mb+" MB \u00B7 background apps closed")
+                     : "\u2713 Background apps closed");
+      _cleaning=false;
+    }, 60);
+  }
+
+  /* ---------- remote navigation (called from native) ---------- */
+  window.navKey=function(dir){
+    // --- app picker open ---
+    if(pickerOpen){
+      if(dir==="back"){ closePicker(); return; }
+      if(dir==="enter"){ addFromPicker(); return; }
+      var cols=pkCols();
+      if(dir==="left") pkSelect(pkSel-1);
+      else if(dir==="right") pkSelect(pkSel+1);
+      else if(dir==="up") pkSelect(pkSel-cols);
+      else if(dir==="down") pkSelect(pkSel+cols);
+      return;
+    }
+    // --- move (reorder) mode ---
+    if(moving){
+      if(dir==="left") moveSel(-1);
+      else if(dir==="right") moveSel(1);
+      else if(dir==="enter"||dir==="back") confirmMove();
+      return;  // up/down ignored while moving
+    }
+    // --- remove mode ---
+    if(removing){
+      if(dir==="left") select(sel-1);
+      else if(dir==="right") select(sel+1);
+      else if(dir==="enter") removeAt(sel);
+      else if(dir==="back") exitRemove();
+      return;  // up/down ignored while removing
+    }
+    // --- hold OK -> start rearranging the focused tile ---
+    if(dir==="longpress"){ if(focus==="row") enterMove(); return; }
+    // --- HDMI / Live TV focused (top-middle) ---
+    if(focus==="input"){
+      if(dir==="enter") openInput(inpSel);
+      else if(dir==="left") focusInput(inpSel-1);
+      else if(dir==="right"){ if(inpSel<inpEls().length-1) focusInput(inpSel+1); else focusRam(); }
+      else if(dir==="down") focusRow();
+      return;
+    }
+    // --- Free RAM button focused ---
+    if(focus==="ram"){
+      if(dir==="enter"){ doClean(); return; }
+      if(dir==="left") focusInput(inpEls().length-1);
+      else if(dir==="down") focusRow();
+      return;
+    }
+    // --- Add button focused (bottom-left) ---
+    if(focus==="add"){
+      if(dir==="enter"){ openPicker(); return; }
+      if(dir==="right"){ focusRemove(); return; }
+      if(dir==="up"||dir==="left"){ focusRow(); return; }
+      return;
+    }
+    // --- Remove button focused (bottom-right) ---
+    if(focus==="remove"){
+      if(dir==="enter"){ enterRemove(); return; }
+      if(dir==="left"){ focusAdd(); return; }
+      if(dir==="up"||dir==="right"){ focusRow(); return; }
+      return;
+    }
+    // --- row (normal) ---
+    if(dir==="up"){ focusInput(inpSel); return; }
+    if(dir==="down"){ focusAdd(); return; }
+    if(dir==="left")  select(sel-1);
+    else if(dir==="right") select(sel+1);
+    else if(dir==="enter"){ if(tiles[sel]&&tiles[sel]._action) tiles[sel]._action(); }
+    // back: stay on launcher
+  };
+  // keyboard fallback (usb keyboard / emulator)
+  document.addEventListener("keydown",function(e){
+    var k=e.keyCode, m={37:"left",39:"right",38:"up",40:"down",13:"enter",27:"back"};
+    if(m[k]){ navKey(m[k]); e.preventDefault(); }
+  });
+
+  window.onLauncherResume=function(){ home=loadHome(); saveHome(); build(); refreshInputs(); };
+
+  build(); refreshInputs();
+})();
+</script>
+</body>
+</html>
